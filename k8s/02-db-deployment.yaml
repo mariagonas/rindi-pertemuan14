@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: postgres, namespace: rindi }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata: { labels: { app: postgres } }
+    spec:
+      containers:
+      - name: postgres
+        image: postgres:16-alpine
+        ports: [{ containerPort: 5432 }]
+        env:
+        - name: POSTGRES_DB
+          valueFrom: { secretKeyRef: { name: db-secrets, key: db-name } }
+        - name: POSTGRES_USER
+          valueFrom: { secretKeyRef: { name: db-secrets, key: db-username } }
+        - name: POSTGRES_PASSWORD
+          valueFrom: { secretKeyRef: { name: db-secrets, key: db-password } }
+        volumeMounts:
+        - { name: postgres-data, mountPath: /var/lib/postgresql/data }
+        - { name: init-script, mountPath: /docker-entrypoint-initdb.d }
+        resources: { limits: { memory: "256Mi", cpu: "500m" }, requests: { memory: "128Mi", cpu: "100m" } }
+        livenessProbe:
+          exec: { command: ["pg_isready", "-U", "rindi_user", "-d", "rindi_db"] }
+          initialDelaySeconds: 15
+          periodSeconds: 10
+      volumes:
+      - name: postgres-data
+        persistentVolumeClaim: { claimName: postgres-pvc }
+      - name: init-script
+        configMap: { name: db-init-script }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: { name: postgres-pvc, namespace: rindi }
+spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 1Gi } } }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: db-init-script, namespace: rindi }
+data:
+  init-db.sql: |
+    CREATE TABLE IF NOT EXISTS catatan (id SERIAL PRIMARY KEY, judul VARCHAR(100) NOT NULL, isi TEXT, dibuat_pada TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+    INSERT INTO catatan (judul, isi) VALUES ('Belajar Docker hari ini','Belajar Docker hari ini'),('CPMK-4 Platform Security Basics','CPMK-4 Platform Security Basics'),('Rindi Berjalan!','Rindi Berjalan!');
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres-service, namespace: rindi }
+spec: { selector: { app: postgres }, ports: [{ port: 5432, targetPort: 5432 }], clusterIP: None }
